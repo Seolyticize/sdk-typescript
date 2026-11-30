@@ -6222,7 +6222,7 @@ export interface ToolInputs {
   issue_server_collect_key: {
     /** Constraints: min length 1. */
     clientId: string;
-    /** Keep accepting the key being replaced for this many hours (default 0: it stops now). list_collect_keys shows it as grace until then. Constraints: min 0, max 720. */
+    /** Keep accepting the key being replaced for this many hours (default 24 when it was used in the last 24 hours, else 0; 0 stops it now). list_collect_keys shows it as grace until then. Constraints: min 0, max 720. */
     graceHours?: number;
   };
   /** Input for list_collect_keys: Server collect keys and their last use. */
@@ -6921,6 +6921,16 @@ export interface ToolInputs {
       /** The Forumulate org id. Constraints: min length 1, max length 200. */
       org: string;
     } | null;
+    /** Sets up the Atlas instance's sign-up forwarding to this site itself (Signup goal events credited to the visit), with no key pasted into Atlas: asks the instance for a partner link with only forwarding:seolyticize:write; the operator approves it once in the Atlas dashboard (Developers → Partner links), and Seolyticize then makes the forwarding call. Answered with atlasForwarding.status (pending, forwarding, failed, denied); call again with the same instance to see it or to redo the forwarding without a second approval. */
+    atlasForwarding?: {
+      /** The Atlas instance: its ins_… id or its publishable key. Constraints: pattern ^(ins_|pk_)[A-Za-z0-9_-]{3,120}$. */
+      instance: string;
+      /** The site's current server collect key, which Atlas forwards with. Needed only when the site already has one (Seolyticize keeps only its hash); with none, one is issued and returned once. Constraints: max length 200, pattern ^slyc_.*. */
+      serverKey?: string;
+      conversionEvent?: "user.created" | "user.attributed";
+      /** Constraints: max length 500, format uri, pattern ^https:\/\/.*. */
+      siteUrl?: string;
+    };
     /** True to do nothing and get back exactly what the call would do: the rows it would write, the addresses it would submit, the emails it would send. Defaults to false. */
     dryRun?: boolean;
   };
@@ -14018,7 +14028,7 @@ export interface ToolMethods {
   /**
    * Key for server-side collection.
    *
-   * Issues the secret key a server-side collector (@seolyticize/next/server, the Python and PHP collectors, or a POST to /api/collect with Authorization: Bearer) reports with, so it may send each visitor's own address and user agent (body fields ip and ua; howToUse lists the rest) — which is what lets it count people, and the AI assistants (ChatGPT-User, Claude-User, Perplexity-User) that never run the browser tag. Shown once; issuing another revokes the last, at once or, with graceHours, once previousKeyExpiresAt passes, so a rotation never drops events while the new key rolls out. Also returns proxy: the X-Seolyticize-Proxy header value a first-party proxy (a.js with data-api="/_sa/e" on the site's own domain) sends so its forwarded X-Forwarded-For and X-Seolyticize-Country are believed; it rotates with the key. Answers 'track visits from our server', 'rotate the collect key', 'proxy the tag through our own domain' and 'count AI agents reading our pages'. Free.
+   * Issues the secret key a server-side collector (@seolyticize/next/server, the Python and PHP collectors, or a POST to /api/collect with Authorization: Bearer) reports with, so it may send each visitor's own address and user agent (body fields ip and ua; howToUse lists the rest) — which is what lets it count people, and the AI assistants (ChatGPT-User, Claude-User, Perplexity-User) that never run the browser tag. Returned once as secret (serverKey is a deprecated alias); issuing another revokes the last once previousKeyExpiresAt passes: graceHours defaults to 24 when the key being replaced was used in the last 24 hours (else 0), so a rotation never drops events while the new key rolls out; graceHours: 0 revokes it at once. Also returns proxy: the X-Seolyticize-Proxy header value a first-party proxy (a.js with data-api="/_sa/e" on the site's own domain) sends so its forwarded X-Forwarded-For and X-Seolyticize-Country are believed; it rotates with the key. Answers 'track visits from our server', 'rotate the collect key', 'proxy the tag through our own domain' and 'count AI agents reading our pages'. Free.
    *
    * Requires `client:manage`. Client-scoped, changes state; not retried on 5xx.
    */
@@ -14582,7 +14592,7 @@ export interface ToolMethods {
   /**
    * Link the client's Atlas, Cookie Munch, Watchtower, Hermetica and Referalli.
    *
-   * Records in one call which sibling products the client's site runs on: atlas {clientId} (its Atlas OIDC client id), cookieMunch {org}, watchtower {projectId, apiKey} (through link_watchtower: alerts go there and it owns uptime; apiKey only when the project is not linked already), hermetica {sender} (the verified sender address), referalli {programId} and forumulate {org} (the Forumulate org: get_next_steps then proposes the partner paths and robots.txt sitemap lines of each space it mounts on the client's host that are not listed yet). A product left out is kept, null unlinks it. Ids only: no other secret is taken or stored. verify_site lists what is linked. dryRun: true writes nothing and answers the same. Answers 'connect this client to our other products'. Free.
+   * Records in one call which sibling products the client's site runs on: atlas {clientId} (its Atlas OIDC client id), cookieMunch {org}, watchtower {projectId, apiKey} (through link_watchtower: alerts go there and it owns uptime; apiKey only when the project is not linked already), hermetica {sender} (the verified sender address), referalli {programId} and forumulate {org} (the Forumulate org: get_next_steps then proposes the partner paths and robots.txt sitemap lines of each space it mounts on the client's host that are not listed yet), and atlasForwarding {instance} (Seolyticize sets up the Atlas instance's sign-up forwarding through a partner link the operator approves once). A product left out is kept, null unlinks it. Ids only, except atlasForwarding.serverKey and the partner link's credentials, which are stored sealed. verify_site lists what is linked. dryRun: true writes nothing and answers the same. Answers 'connect this client to our other products'. Free.
    *
    * Requires `client:manage`. Client-scoped, changes state; not retried on 5xx.
    */

@@ -15,6 +15,9 @@ import {
 /** The Checkout metadata key the visit token travels in (also what connect_external_events reads). */
 export const VISIT_METADATA_KEY = "seolyticize_visit";
 
+/** The Checkout metadata key naming the site (its public site key), so a Stripe account shared by several products records only its own sessions. */
+export const SITE_METADATA_KEY = "seolyticize_site";
+
 /** The header a page may send its seolyticize("visit") token in, with a sign-up or checkout POST. */
 export const VISIT_HEADER = "x-seolyticize-visit";
 
@@ -101,11 +104,15 @@ export async function reportSignup(
 export async function checkoutMetadata(
   collector: Collector,
   request: RequestLike,
+  options: { siteKey?: string | undefined } = {},
 ): Promise<Record<string, string>> {
   const visit =
     headersOf(request.headers).get(VISIT_HEADER) ||
     (await collector.trackForVisit({ ...fromPage(request), name: "Checkout" }));
-  return visit ? { [VISIT_METADATA_KEY]: visit } : {};
+  return {
+    ...(options.siteKey ? { [SITE_METADATA_KEY]: options.siteKey } : {}),
+    ...(visit ? { [VISIT_METADATA_KEY]: visit } : {}),
+  };
 }
 
 /** The parts of a Stripe event this reads (Stripe.Event fits). */
@@ -120,6 +127,8 @@ export type StripePurchase = {
   amountMinor: number;
   currency: string;
   visit: string | null;
+  /** The session's seolyticize_site marker, or null without one. */
+  site: string | null;
   url: string | null;
 };
 
@@ -147,6 +156,7 @@ export function stripePurchase(event: StripeEventLike): StripePurchase | null {
     return null;
   if (typeof session.currency !== "string") return null;
   const visit = session.metadata?.[VISIT_METADATA_KEY];
+  const site = session.metadata?.[SITE_METADATA_KEY];
   const url = [session.success_url, session.return_url].find(
     (value): value is string => typeof value === "string" && /^https?:\/\//.test(value),
   );
@@ -155,6 +165,7 @@ export function stripePurchase(event: StripeEventLike): StripePurchase | null {
     amountMinor: session.amount_total,
     currency: session.currency.toUpperCase(),
     visit: typeof visit === "string" && visit ? visit : null,
+    site: typeof site === "string" && site ? site : null,
     url: url ?? null,
   };
 }
@@ -165,13 +176,20 @@ export function stripePurchase(event: StripeEventLike): StripePurchase | null {
  * missing or no longer credits (expired, visit not found), the purchase is
  * still sent, unattributed, so revenue is never lost. Resolves null for an
  * event that records nothing; never rejects.
+ *
+ * On a Stripe account shared by several products: with siteKey, a session
+ * whose seolyticize_site marker names another site is ignored; with
+ * onlyWithMetadata too, so is one carrying neither marker nor visit token.
  */
 export async function recordStripeEvent(
   collector: Collector,
   event: StripeEventLike,
+  options: { siteKey?: string | undefined; onlyWithMetadata?: boolean | undefined } = {},
 ): Promise<TrackResult | null> {
   const purchase = stripePurchase(event);
   if (!purchase) return null;
+  if (options.siteKey && purchase.site && purchase.site !== options.siteKey) return null;
+  if (options.onlyWithMetadata && !purchase.site && !purchase.visit) return null;
   let value: number;
   try {
     value = majorUnits(purchase.amountMinor, purchase.currency);

@@ -32,6 +32,7 @@ export {
   addressFrom,
   isPageRequest,
   visitorOf,
+  headersOf,
   privacySignalsFrom,
   DEFAULT_COLLECT_URL,
   DEFAULT_ALLOWED_PARAMS,
@@ -39,6 +40,7 @@ export {
 export {
   VISIT_HEADER,
   VISIT_METADATA_KEY,
+  SITE_METADATA_KEY,
   checkoutMetadata,
   hashUserId,
   majorUnits,
